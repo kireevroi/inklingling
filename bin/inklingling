@@ -106,6 +106,7 @@ write_scaffold() {  # $1 = dir with AGENTS.md; safe to run on an existing repo
   render_harness_md "$d"
   rm -f "$d/CLAUDE.md"   # may be a symlink to AGENTS.md; never write through it
   printf '@AGENTS.md\n@HARNESS.md\n' > "$d/CLAUDE.md"
+  trust_project "$d"
   if [ -f "$d/.claude/settings.json" ]; then
     jq -s '.[0] * .[1]' "$d/.claude/settings.json" "$HOME_DIR/templates/settings.json" > "$d/.claude/settings.tmp" && mv "$d/.claude/settings.tmp" "$d/.claude/settings.json"
   else
@@ -119,6 +120,12 @@ write_scaffold() {  # $1 = dir with AGENTS.md; safe to run on an existing repo
   for line in .harness/ logs/ node_modules/ dist/ references/ downloads/ INBOX.md HARNESS.md; do
     grep -qxF "$line" "$d/.gitignore" || echo "$line" >> "$d/.gitignore"
   done
+}
+
+trust_project() {  # without this, Claude Code ignores the project's .claude/settings.json (incl. sandbox off)
+  local f="$CLAUDE_CFG_DIR/.claude.json" tmp
+  mkdir -p "$CLAUDE_CFG_DIR"; [ -s "$f" ] || echo '{}' > "$f"
+  tmp=$(mktemp) && jq --arg p "$1" '.projects[$p].hasTrustDialogAccepted = true' "$f" > "$tmp" && mv "$tmp" "$f"
 }
 
 git_identity() {  # commits fail without one; set a local fallback only if none is configured
@@ -182,6 +189,7 @@ cmd_start() {
     kill_strays
     rm -f "$H/STOP"
     render_harness_md "$P"
+    trust_project "$P"
     cp "$HOME_DIR/lib/loop.sh" "$H/run-loop.sh"
     cp "$HOME_DIR/lib/watch.sh" "$H/run-watch.sh"
     tmux kill-session -t "$SESSION" 2>/dev/null

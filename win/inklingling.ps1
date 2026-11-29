@@ -52,6 +52,19 @@ function Write-HarnessMd($dir) {
   Write-Utf8 (Join-Path $dir "HARNESS.md") $t
 }
 
+function Set-Trusted($dir) {
+  # without this, Claude Code ignores the project's .claude/settings.json (incl. sandbox off)
+  New-Item -ItemType Directory -Force -Path $cfg.ClaudeConfigDir | Out-Null
+  $f = Join-Path $cfg.ClaudeConfigDir ".claude.json"
+  $j = if ((Test-Path $f) -and (Get-Item $f).Length -gt 0) { Get-Content $f -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+  if (-not $j.PSObject.Properties["projects"]) { $j | Add-Member -NotePropertyName projects -NotePropertyValue ([pscustomobject]@{}) }
+  foreach ($key in @($dir, ($dir -replace '\\', '/'))) {
+    if (-not $j.projects.PSObject.Properties[$key]) { $j.projects | Add-Member -NotePropertyName $key -NotePropertyValue ([pscustomobject]@{}) }
+    $j.projects.$key | Add-Member -Force -NotePropertyName hasTrustDialogAccepted -NotePropertyValue $true
+  }
+  Write-Utf8 $f ($j | ConvertTo-Json -Depth 20)
+}
+
 function Write-Scaffold($dir) {
   foreach ($d in ".harness\prompts", ".claude", "logs", "references") { New-Item -ItemType Directory -Force -Path (Join-Path $dir $d) | Out-Null }
   if (-not (Test-Path (Join-Path $dir ".harness\prompts\build.md"))) { Copy-Item (Join-Path $Templates "prompts\*.md") (Join-Path $dir ".harness\prompts\") }
@@ -59,6 +72,7 @@ function Write-Scaffold($dir) {
   $claudeMd = Join-Path $dir "CLAUDE.md"
   if (Test-Path $claudeMd) { Remove-Item $claudeMd -Force }
   Write-Utf8 $claudeMd "@AGENTS.md`n@HARNESS.md`n"
+  Set-Trusted $dir
   $sf = Join-Path $dir ".claude\settings.json"
   $tmpl = Get-Content (Join-Path $Templates "settings.json") -Raw | ConvertFrom-Json
   if (Test-Path $sf) {
@@ -140,6 +154,7 @@ switch ($cmd) {
     if (-not (Get-LoopPid $h)) {
       Remove-Item (Join-Path $h "STOP") -Force -ErrorAction SilentlyContinue
       Write-HarnessMd $p
+      Set-Trusted $p
       $snap = Join-Path $h "run"; New-Item -ItemType Directory -Force -Path $snap | Out-Null
       Copy-Item (Join-Path $PSScriptRoot "*.ps1") $snap -Force
       Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$snap\loop.ps1`"", "-Project", "`"$p`"" -WindowStyle Minimized -WorkingDirectory $p | Out-Null
