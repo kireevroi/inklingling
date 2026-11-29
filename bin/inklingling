@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# inklingling: run an autonomous Claude Code loop on a local model.
+set -u
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+HOME_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+CFG_DIR="$HOME/.config/inklingling"
+CFG="${INKLINGLING_CONFIG:-$CFG_DIR/config.sh}"
+[ -f "$CFG" ] || { echo "No config at $CFG. Run install.sh first."; exit 1; }
+# shellcheck source=/dev/null
+source "$CFG"
+
+c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_dim=$'\e[2m'; c_off=$'\e[0m'
+die() { echo "${c_red}$*${c_off}" >&2; exit 1; }
+ok() { echo "${c_grn}$*${c_off}"; }
+warn() { echo "${c_ylw}$*${c_off}"; }
+
+usage() {
+  cat <<EOF
+inklingling: autonomous Claude Code loop on a local model
+
+  inklingling start            start model server + loop if needed, open the live view
+                               (detach with Ctrl-b d, it keeps running; --detach = don't open the view)
+  inklingling stop             stop everything now and unload the model (--soft = after current iteration)
+  inklingling pause            stop the agent now, free the GPU; work is kept (--keep-model = don't unload)
+  inklingling resume           continue after pause
+  inklingling status           loop, iteration, gate results, inbox, model, GPU, recent events
+
+  inklingling inbox "text"     ask it for something (handled next)
+  inklingling inbox            open requests      (--done: finished ones)
+  inklingling logs [N]         last N loop events
+  inklingling view             open the live view (tmux)
+  inklingling watch            live view in this terminal
+
+  inklingling reset            back up the project and start over (keeps spec, references, inbox)
+  inklingling new <dir>        create another project [--spec FILE]
+  inklingling adopt <dir>      turn an existing folder/repo into a project (keeps history)
+  inklingling use <dir>        switch the current project
+  inklingling unload           unload the model from the GPU
+  inklingling doctor           check the installation
+  inklingling update           update inklingling to the latest version (keeps config and projects)
+  inklingling config           open the config in \$EDITOR
+
+Current project: $(cat "$CFG_DIR/current" 2>/dev/null || echo none)   Config: $CFG
+EOF
+}
+
+project() {
+  if [ -n "${INKLINGLING_PROJECT:-}" ]; then P="$INKLINGLING_PROJECT"
+  elif [ -d "$PWD/.harness" ]; then P="$PWD"
+  elif [ -f "$CFG_DIR/current" ]; then P="$(cat "$CFG_DIR/current")"
+  else die "No project. Run: inklingling new <dir>"; fi
+  [ -d "$P/.harness" ] || die "$P is not an inklingling project (no .harness/)"
+  H="$P/.harness"; SESSION="ink-$(basename "$P" | tr -c '[:alnum:]-' '-' | sed 's/-*$//')"
+}
+
+loop_pid() { local p; p=$(cat "$H/loop.pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null && echo "$p"; }
+server_up() { curl -s -m 3 "$BASE_URL/v1/models" >/dev/null; }
+
+descendants() {
+  local kid
+  for kid in $(ps -o pid= --ppid "$1" 2>/dev/null); do descendants "$kid"; echo "$kid"; done
+}
+
+kill_iteration() {
+  local lp kids; lp=$(loop_pid) || return 0
+  kids=$(descendants "$lp"); [ -z "$kids" ] && return 0
+  # shellcheck disable=SC2086
+  kill -TERM $kids 2>/dev/null; sleep 3
+  # shellcheck disable=SC2086
+  kill -KILL $kids 2>/dev/null; true
+}
+
+kill_strays() {  # any loop or headless agent belonging to this project, even from older versions
+  pkill -KILL -f "run-loop.sh '$P'" 2>/dev/null
+  local pid
+  for pid in $(pgrep -f "loop.sh|claude (-p|--print)" 2>/dev/null); do
+    [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" = "$P" ] && kill -KILL "$pid" 2>/dev/null
+  done
+  true
+}
+
+unload_model() {
+  [ -z "${UNLOAD_CMD:-}" ] && return 0
+  server_up || return 0
+  local r
+  for _ in $(seq 1 12); do
+    r=$(bash -c "$UNLOAD_CMD" 2>&1)
+    echo "${c_dim}unload: $(echo "$r" | tr -s "\n " " " | cut -c1-120)${c_off}"
+    echo "$r" | grep -q busy || return 0
+    sleep 5
+  done
+  warn "Server still busy; something else may be using the model."
+}
+
+gpu() { command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null | sed 's/^/GPU:      /'; }
+
+render_harness_md() {
+  sed -e "s|{{SEARXNG_PORT}}|$SEARXNG_PORT|g" -e "s|{{PROTECTED_PORTS}}|$PROTECTED_PORTS|g" \
+    -e "s|{{BASE_URL}}|$BASE_URL|g" "$HOME_DIR/templates/HARNESS.md" > "$1/HARNESS.md"
+}
+
+write_scaffold() {  # $1 = dir with AGENTS.md; safe to run on an existing repo
+  local d="$1" line
+  mkdir -p "$d/.harness/prompts" "$d/.claude" "$d/logs" "$d/references"
+  [ -f "$d/.harness/prompts/build.md" ] || cp "$HOME_DIR/templates/prompts/"*.md "$d/.harness/prompts/"
+  render_harness_md "$d"
+  rm -f "$d/CLAUDE.md"   # may be a symlink to AGENTS.md; never write through it
+  printf '@AGENTS.md\n@HARNESS.md\n' > "$d/CLAUDE.md"
+  if [ -f "$d/.claude/settings.json" ]; then
+    jq -s '.[0] * .[1]' "$d/.claude/settings.json" "$HOME_DIR/templates/settings.json" > "$d/.claude/settings.tmp" && mv "$d/.claude/settings.tmp" "$d/.claude/settings.json"
+  else
+    cp "$HOME_DIR/templates/settings.json" "$d/.claude/settings.json"
+  fi
+  if [ "$SANDBOX" = "off" ]; then
+    jq '. + {sandbox: {enabled: false}}' "$d/.claude/settings.json" > "$d/.claude/settings.tmp" && mv "$d/.claude/settings.tmp" "$d/.claude/settings.json"
+  fi
+  [ -f "$d/INBOX.md" ] || printf '# Inbox\n\n## Open\n\n## Done\n' > "$d/INBOX.md"
+  touch "$d/.gitignore"
+  for line in .harness/ logs/ node_modules/ dist/ references/ downloads/ INBOX.md HARNESS.md; do
+    grep -qxF "$line" "$d/.gitignore" || echo "$line" >> "$d/.gitignore"
+  done
+}
+
+git_init() { (cd "$1" && git init -q && git add -A && git commit -qm "$2" && git tag -f last-good >/dev/null); }
+
+cmd_new() {
+  local dir="" spec="$HOME_DIR/templates/AGENTS.md"
+  while [ $# -gt 0 ]; do case "$1" in --spec) spec="$2"; shift 2;; *) dir="$1"; shift;; esac; done
+  [ -n "$dir" ] || die "usage: inklingling new <dir> [--spec FILE]"
+  [ -f "$spec" ] || die "spec not found: $spec"
+  [ -e "$dir/.harness" ] && die "$dir is already a project"
+  mkdir -p "$dir"; dir="$(cd "$dir" && pwd)"
+  cp "$spec" "$dir/AGENTS.md"
+  write_scaffold "$dir"; git_init "$dir" "init"
+  mkdir -p "$CFG_DIR"; echo "$dir" > "$CFG_DIR/current"
+  ok "Project created: $dir (now current)"
+}
+
+cmd_adopt() {  # turn an existing folder/repo into a project, keeping its history and files
+  local dir="${1:-}"
+  [ -d "$dir" ] || die "usage: inklingling adopt <existing-dir>"
+  dir="$(cd "$dir" && pwd)"
+  [ -d "$dir/.harness" ] && die "$dir is already a project"
+  [ -f "$dir/AGENTS.md" ] && [ ! -L "$dir/AGENTS.md" ] || cp "$HOME_DIR/templates/AGENTS.md" "$dir/AGENTS.md"
+  write_scaffold "$dir"
+  (
+    cd "$dir" || exit 1
+    [ -d .git ] || git init -q
+    for f in INBOX.md HARNESS.md; do git rm -q --cached "$f" 2>/dev/null; done
+    git add -A && git commit -qm "adopt into inklingling" >/dev/null 2>&1
+    git tag -f last-good >/dev/null
+  )
+  mkdir -p "$CFG_DIR"; echo "$dir" > "$CFG_DIR/current"
+  ok "Adopted $dir (now current). Its history and files are kept."
+}
+
+cmd_use() {
+  [ -d "${1:-}/.harness" ] || die "not a project: ${1:-}"
+  mkdir -p "$CFG_DIR"; (cd "$1" && pwd) > "$CFG_DIR/current"; ok "current project: $(cat "$CFG_DIR/current")"
+}
+
+cmd_llm_start() {
+  server_up && return 0
+  [ -n "${LLM_START_CMD:-}" ] || die "Model server not reachable at $BASE_URL, and LLM_START_CMD is empty in $CFG."
+  echo -n "Starting model server"
+  bash -c "$LLM_START_CMD" >/dev/null 2>&1
+  for _ in $(seq 1 120); do server_up && { echo; ok "Model server up at $BASE_URL"; return 0; }; echo -n "."; sleep 5; done
+  echo; die "Model server not up after 10 min."
+}
+
+cmd_start() {
+  project
+  local attach=1; [ "${1:-}" = "--detach" ] && attach=0
+  cmd_llm_start || exit 1
+  rm -f "$H/PAUSE"
+  if ! loop_pid >/dev/null || ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    kill_strays
+    rm -f "$H/STOP"
+    render_harness_md "$P"
+    cp "$HOME_DIR/lib/loop.sh" "$H/run-loop.sh"
+    cp "$HOME_DIR/lib/watch.sh" "$H/run-watch.sh"
+    tmux kill-session -t "$SESSION" 2>/dev/null
+    tmux new -d -s "$SESSION" -c "$P" "nice -n 19 ionice -c3 bash '$H/run-loop.sh' '$P'; echo 'loop exited, press enter'; read"
+    tmux split-window -h -t "$SESSION" -c "$P" "bash '$H/run-watch.sh' '$P'"
+    sleep 1
+    ok "Started ($SESSION)."
+  else
+    ok "Already running."
+  fi
+  if [ $attach -eq 1 ] && [ -t 1 ]; then tmux attach -t "$SESSION"; else echo "Open the view: inklingling view"; fi
+}
+
+cmd_view() { project; tmux attach -t "$SESSION" 2>/dev/null || die "Not running. inklingling start"; }
+cmd_watch() { project; bash "$HOME_DIR/lib/watch.sh" "$P"; }
+
+cmd_stop() {
+  project
+  touch "$H/STOP"; rm -f "$H/PAUSE"
+  if [ "${1:-}" = "--soft" ]; then ok "Will stop after the current iteration."; return; fi
+  kill_iteration
+  for _ in $(seq 1 10); do loop_pid >/dev/null || break; sleep 1; done
+  local lp; lp=$(loop_pid) && kill -KILL "$lp" 2>/dev/null
+  kill_strays
+  rm -f "$H/loop.pid" "$H/iter.pid"
+  tmux kill-session -t "$SESSION" 2>/dev/null
+  ok "Stopped."
+  unload_model; gpu
+}
+
+cmd_pause() {
+  project
+  loop_pid >/dev/null || die "Not running."
+  touch "$H/PAUSE"
+  kill_iteration
+  ok "Paused. Nothing calls the model until 'inklingling resume'; unfinished work is kept."
+  [ "${1:-}" = "--keep-model" ] || unload_model
+  gpu
+}
+
+cmd_resume() {
+  project
+  rm -f "$H/PAUSE"
+  if loop_pid >/dev/null; then ok "Resumed; the model reloads on the first request."
+  else warn "Loop isn't running. inklingling start"; fi
+}
+
+cmd_inbox() {
+  project
+  local f="$P/INBOX.md"
+  [ -f "$f" ] || printf '# Inbox\n\n## Open\n\n## Done\n' > "$f"
+  case "${1:-}" in
+    "") awk '/^## Open/{f=1;next} /^## Done/{f=0} f && NF' "$f";;
+    --done) sed -n '/^## Done/,$p' "$f";;
+    *)
+      local item; item="- [ ] $(date '+%Y-%m-%d %H:%M') $*"
+      awk -v it="$item" '{print} /^## Open/ && !d {print it; d=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+      ok "added: $item"
+      echo "${c_dim}Handled at the start of the next build iteration. Right now: inklingling pause --keep-model; inklingling resume${c_off}";;
+  esac
+}
+
+logs_inner() { grep '"type":"loop"' "$P/logs/all.jsonl" 2>/dev/null | tail -n "${1:-30}" | jq -r '"  " + .msg'; }
+cmd_logs() { project; logs_inner "${1:-30}"; }
+
+cmd_status() {
+  project
+  local lp
+  echo "Project:  $P"
+  if lp=$(loop_pid); then
+    if [ -f "$H/PAUSE" ]; then warn "Loop:     paused"; else ok "Loop:     running (pid $lp)"; fi
+  else echo "Loop:     stopped"; fi
+  echo "Iteration: $(cat "$H/iteration" 2>/dev/null || echo 0)"
+  [ -f "$P/logs/all.jsonl" ] && echo "Gate:     $(grep -c 'smoke PASSED' "$P/logs/all.jsonl") passed, $(grep -c 'smoke FAILED' "$P/logs/all.jsonl") reverted"
+  echo "Inbox:    $(awk '/^## Open/{f=1;next} /^## Done/{f=0} f && /^- \[ \]/' "$P/INBOX.md" 2>/dev/null | wc -l) open"
+  echo "Commits:  $(git -C "$P" rev-list --count HEAD 2>/dev/null)"
+  echo "Model:    $(curl -s -m 5 "$BASE_URL/v1/models" | jq -r '[.data[] | .id + (if .status.value then "=" + .status.value else "" end)] | join(", ")' 2>/dev/null || echo unreachable)"
+  gpu
+  echo "Recent:"; logs_inner 8
+}
+
+cmd_reset() {
+  project
+  if [ -t 0 ]; then read -r -p "Back up and reset $P? [y/N] " a; [ "$a" = y ] || exit 0; fi
+  cmd_stop >/dev/null
+  local bak; bak="${P}-$(date +%Y%m%d-%H%M%S)"
+  mv "$P" "$bak"; mkdir -p "$P/.harness"
+  cp "$bak/AGENTS.md" "$P/"
+  [ -d "$bak/references" ] && cp -r "$bak/references" "$P/"
+  [ -f "$bak/INBOX.md" ] && cp "$bak/INBOX.md" "$P/"
+  [ -d "$bak/.harness/prompts" ] && cp -r "$bak/.harness/prompts" "$P/.harness/"
+  write_scaffold "$P"; git_init "$P" "init (reset)"
+  ok "Reset. Old project backed up to $bak. Start again: inklingling start"
+}
+
+cmd_doctor() {
+  local bad=0 c
+  for c in git jq tmux curl claude node npm magick docker; do
+    if command -v "$c" >/dev/null; then ok "ok   $c"; else warn "MISS $c"; bad=1; fi
+  done
+  if server_up; then ok "ok   model server $BASE_URL"; else warn "MISS model server $BASE_URL (inklingling start launches it via LLM_START_CMD)"; bad=1; fi
+  if curl -s -m 5 "http://127.0.0.1:$SEARXNG_PORT/search?q=test&format=json" | jq -e .results >/dev/null 2>&1; then ok "ok   searxng :$SEARXNG_PORT"
+  else warn "MISS searxng :$SEARXNG_PORT (docker start searxng)"; bad=1; fi
+  if [ -f "$CLAUDE_CFG_DIR/settings.json" ] && jq -e '.sandbox.enabled == true' "$CLAUDE_CFG_DIR/settings.json" >/dev/null 2>&1; then
+    if [ "$SANDBOX" = "off" ]; then ok "ok   sandbox disabled for projects (SANDBOX=off)"
+    else warn "NOTE sandbox is ON in $CLAUDE_CFG_DIR; the agent may have no network. Set SANDBOX=off (inklingling config), then inklingling reset"; fi
+  fi
+  [ $bad -eq 0 ] && ok "All good." || warn "Fix the MISS lines above."
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  start|up|run) cmd_start "$@";;
+  stop) cmd_stop "$@";;
+  pause) cmd_pause "$@";;
+  resume) cmd_resume;;
+  status) cmd_status;;
+  inbox) cmd_inbox "$@";;
+  logs) cmd_logs "$@";;
+  view|attach) cmd_view;;
+  watch) cmd_watch;;
+  reset) cmd_reset;;
+  new|init) cmd_new "$@";;
+  adopt) cmd_adopt "$@";;
+  use) cmd_use "$@";;
+  unload) unload_model; gpu;;
+  llm-start) cmd_llm_start;;
+  llm-stop) [ -n "${LLM_STOP_CMD:-}" ] && bash -c "$LLM_STOP_CMD" && ok "Model server stopped" || warn "No LLM_STOP_CMD set";;
+  doctor) cmd_doctor;;
+  update) curl -fsSL "${INKLINGLING_RAW:-https://raw.githubusercontent.com/kireevroi/inklingling/main}/get.sh" | bash;;
+  config) "${EDITOR:-nano}" "$CFG";;
+  path) project; echo "$P";;
+  help|-h|--help) usage;;
+  *) usage; exit 1;;
+esac

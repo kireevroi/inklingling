@@ -1,0 +1,1 @@
+This is a BUILD iteration. Read HARNESS.md, then AGENTS.md, then follow the work loop in AGENTS.md for exactly one iteration: check logs/last-fail.txt and INBOX.md first, pick the single highest-impact task, implement it completely, verify it, commit, update PROGRESS.md. Then exit.
