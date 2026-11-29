@@ -48,9 +48,9 @@ After install, the project's `AGENTS.md` is a **template**. Replace every `TODO`
 
 The more concrete the spec, the better the result: benchmarks to match, minimum feature counts, phases with measurable "done" criteria, and above all a smoke test (`npm run smoke`) that proves the project works. Every iteration that breaks it is reverted.
 
-For a complete example, see [`examples/ali-roguelite/AGENTS.md`](examples/ali-roguelite/AGENTS.md): a pixel-art roguelite with research, a CPU playtest bot, visual checks and comparison against reference games. To start from it:
+For a complete example, see [`examples/pixel-roguelite/AGENTS.md`](examples/pixel-roguelite/AGENTS.md): a pixel-art roguelite with research, a CPU playtest bot, visual checks and comparison against reference games. To start from it:
 ```bash
-inklingling new ~/ali-game --example ali-roguelite
+inklingling new ~/my-game --example pixel-roguelite
 ```
 
 ### Update

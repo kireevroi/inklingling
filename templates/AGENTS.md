@@ -1,7 +1,7 @@
 <!-- INKLINGLING-TEMPLATE: delete this line once you've written your spec. `inklingling start` refuses to run while it's here. -->
 # AGENTS.md
 
-This file is the spec. The agent reads it at the start of every iteration and has no other memory of what you want, so put everything important here. Replace every `TODO` below. A complete example is in `examples/ali-roguelite/AGENTS.md` in the inklingling repo.
+This file is the spec. The agent reads it at the start of every iteration and has no other memory of what you want, so put everything important here. Replace every `TODO` below. A complete example is in `examples/pixel-roguelite/AGENTS.md` in the inklingling repo.
 
 ## Mission
 TODO: What to build, for whom, and what "great" means. Be concrete: name the benchmark products it should match, and the bar it must clear ("a stranger uses it for 10 minutes without help", "plays for an hour").

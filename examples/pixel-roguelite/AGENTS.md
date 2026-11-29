@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Mission
-Build a **2D pixel-art roguelite action game** about **Ali**, an Azerbaijani guy who makes games. The bar: a player finishes a run, immediately says "one more", and is still playing after an hour. Benchmarks: Vampire Survivors, Brotato, Enter the Gungeon, Nuclear Throne, Hades, Risk of Rain, Halls of Torment.
+Build a **2D pixel-art roguelite action game** about **Pix**, an indie game developer. The bar: a player finishes a run, immediately says "one more", and is still playing after an hour. Benchmarks: Vampire Survivors, Brotato, Enter the Gungeon, Nuclear Throne, Hades, Risk of Rain, Halls of Torment.
 
 You run unattended for days. Nobody answers questions. Never stop, never ask. Research, decide, build, test, improve.
 
@@ -11,11 +11,11 @@ You run unattended for days. Nobody answers questions. Never stop, never ask. Re
 - Never copy art, characters, music or UI from other games. Learn from them; make your own.
 
 ## Concept
-Ali is an indie dev in Baku fighting to ship his game. His enemies are literal **bugs, crashes, deadlines, scope creep and angry reviews** crawling out of his code. His weapons are dev tools: keyboard shots, debugger beams, refactor waves, git-revert time rewinds, rubber-duck familiars, coffee and çay power-ups.
+Pix is an indie developer in a big seaside city, fighting to ship their game. The enemies are literal **bugs, crashes, deadlines, scope creep and angry reviews** crawling out of the code. The weapons are dev tools: keyboard shots, debugger beams, refactor waves, git-revert time rewinds, rubber-duck familiars, coffee and tea power-ups.
 - **Run** = one game jam / release cycle.
-- **Biomes** (places in Baku): home desk at night, co-working space, Old City (İçərişəhər) streets, the Boulevard by the Caspian, Flame Towers rooftop.
+- **Biomes** (places in the city): home desk at night, co-working space, old-town streets, the seaside boulevard, a skyscraper rooftop.
 - **Bosses**: The Deadline, The Memory Leak, The Publisher, Scope Creep (grows each phase), The Final Release.
-- **Azerbaijani flavor, with respect**: carpet patterns on floors and UI, buta (paisley) motifs, pomegranates, tea with jam, mugham/tar-inspired music. No stereotypes, no mockery. The humor comes from game-dev life.
+- **Tone**: warm, funny and a little absurd. The humor comes from game-dev life (patch notes, crunch, playtesters, "works on my machine"), never from mocking real people or groups.
 
 ---
 
@@ -26,7 +26,7 @@ Write ADRs (see "Research and ADRs") for at least: core combat loop, controls an
 
 ### Phase 1: vertical slice
 Until this is genuinely fun, add no more content:
-- 1 biome (home desk at night), 3 weapons, 15 upgrades, 6 enemy types, 1 boss (The Deadline), Ali only.
+- 1 biome (home desk at night), 3 weapons, 15 upgrades, 6 enemy types, 1 boss (The Deadline), Pix only.
 - Full feel, art, sound, menus, run-end screen, meta currency with a few unlocks.
 - Phase 1 is complete only when every critic score is 7+. Record that in `PROGRESS.md`.
 
@@ -34,7 +34,7 @@ Until this is genuinely fun, add no more content:
 - 12+ weapons, 50+ passive upgrades with real **synergies** (combos that change how you play, not just +10%), rarities, evolutions from item combos. Level-up offers a choice of 3.
 - 15+ enemy types with distinct behaviors: chargers, shooters, splitters, swarmers, teleporters, shielded, elites with modifiers. Waves escalate into chaos.
 - 5 biomes and 5 bosses, each boss multi-phase with readable attack patterns.
-- Ali plus 5+ unlockable characters with different starting weapons and playstyles.
+- Pix plus 5+ unlockable characters (other devs: an artist, a sound designer, a QA tester, ...) with different starting weapons and playstyles.
 - Meta progression: currency from every run (even failed ones) for permanent upgrades, characters, and new items in the pool. Death must feel like progress.
 - Runs last 15–25 min. Difficulty tiers unlock after winning.
 - Achievements, codex, daily seeded run, stats screen.
@@ -61,11 +61,11 @@ Until this is genuinely fun, add no more content:
 
 ## Art and audio
 - **2D pixel art.** Fixed low internal resolution (480x270 or 640x360), integer-scaled, nearest-neighbor. No blurry scaling, no sub-pixel jitter on sprites.
-- **Palette**: 16–32 colors (e.g. based on Endesga 32 or Resurrect 64), Baku at night: warm carpet reds and golds, Caspian blues, Flame Tower orange glow. Defined in `STYLE.md`; use only those colors.
-- **Sprites**: drawn by you via scripts that output pixel data or PNG sheets, or sourced from free assets when that gives a clearly better result (see "Third-party assets"). Ali, the bosses and anything Azerbaijani-specific are always your own. Every sprite animates: idle, run, attack, hit flash, death. Ali must be recognizable and charming at 16–32 px. Characters and enemies get a dark outline so they read against any floor.
+- **Palette**: 16–32 colors (e.g. based on Endesga 32 or Resurrect 64), a city at night: warm lamp yellows, neon magenta and cyan, deep sea blues. Defined in `STYLE.md`; use only those colors.
+- **Sprites**: drawn by you via scripts that output pixel data or PNG sheets, or sourced from free assets when that gives a clearly better result (see "Third-party assets"). Pix and the bosses are always your own. Every sprite animates: idle, run, attack, hit flash, death. Pix must be recognizable and charming at 16–32 px. Characters and enemies get a dark outline so they read against any floor.
 - **No emoji anywhere.** Headless browsers render them as empty boxes. Every icon is a pixel sprite.
 - **Bundled pixel font only** (a font file in the repo or a bitmap font you draw).
-- Carpet/buta patterns as tiled floors and UI borders, animated menus and transitions.
+- A consistent motif for floors and UI borders (e.g. circuit-board or code-editor patterns), animated menus and transitions.
 - **Readability first**: player, enemies, enemy bullets and pickups instantly distinguishable in chaos.
 - Music per biome plus SFX (synthesize with WebAudio if needed).
 

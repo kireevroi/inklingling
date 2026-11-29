@@ -24,7 +24,7 @@ inklingling: autonomous Claude Code loop on a local model (Windows)
   inklingling view             live view
 
   inklingling reset            back up the project and start over (keeps spec, references, inbox)
-  inklingling new <dir>        create a project [--spec FILE | --example ali-roguelite]
+  inklingling new <dir>        create a project [--spec FILE | --example pixel-roguelite]
   inklingling adopt <dir>      turn an existing folder/repo into a project (keeps history)
   inklingling use <dir>        switch the current project
   inklingling unload           unload the model from the GPU
@@ -100,7 +100,7 @@ function Show-TemplateNote($dir) {
   Write-Warn "========================================================================"
   Write-Warn " Next: write your spec in $dir\AGENTS.md"
   Write-Warn " It's a template right now; 'inklingling start' won't run until you edit it"
-  Write-Warn " and delete its first line. Full example: inklingling new <dir> --example ali-roguelite"
+  Write-Warn " and delete its first line. Full example: inklingling new <dir> --example pixel-roguelite"
   Write-Warn "========================================================================"
 }
 
@@ -113,7 +113,7 @@ function Invoke-New([string[]]$a) {
     elseif ($a[$k] -eq "--example") { $spec = Join-Path $script:AppDir "examples\$($a[$k + 1])\AGENTS.md"; $k++ }
     else { $dir = $a[$k] }
   }
-  if (-not $dir) { Write-Bad "usage: inklingling new <dir> [--spec FILE | --example ali-roguelite]"; exit 1 }
+  if (-not $dir) { Write-Bad "usage: inklingling new <dir> [--spec FILE | --example pixel-roguelite]"; exit 1 }
   if (-not (Test-Path $spec)) { Write-Bad "spec not found: $spec"; exit 1 }
   if (Test-Path (Join-Path $dir ".harness")) { Write-Bad "$dir is already a project"; exit 1 }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null; $dir = (Resolve-Path $dir).Path

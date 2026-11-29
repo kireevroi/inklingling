@@ -32,7 +32,7 @@ inklingling: autonomous Claude Code loop on a local model
   inklingling watch            live view in this terminal
 
   inklingling reset            back up the project and start over (keeps spec, references, inbox)
-  inklingling new <dir>        create a project [--spec FILE | --example ali-roguelite]
+  inklingling new <dir>        create a project [--spec FILE | --example pixel-roguelite]
   inklingling adopt <dir>      turn an existing folder/repo into a project (keeps history)
   inklingling use <dir>        switch the current project
   inklingling unload           unload the model from the GPU
@@ -139,7 +139,7 @@ template_note() {
   echo "${c_ylw}========================================================================${c_off}"
   echo "${c_ylw} Next: write your spec in $1/AGENTS.md${c_off}"
   echo "${c_ylw} It's a template right now; 'inklingling start' won't run until you edit it${c_off}"
-  echo "${c_ylw} and delete its first line. Full example: inklingling new <dir> --example ali-roguelite${c_off}"
+  echo "${c_ylw} and delete its first line. Full example: inklingling new <dir> --example pixel-roguelite${c_off}"
   echo "${c_ylw}========================================================================${c_off}"
 }
 
