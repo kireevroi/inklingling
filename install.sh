@@ -18,34 +18,50 @@ while [ $# -gt 0 ]; do
   esac
 done
 step() { echo; echo -e "\e[1;36m==> $*\e[0m"; }
+LOG="/tmp/inklingling-install.log"; : > "$LOG"
+# run "label" cmd...  -> spinner while it runs, output goes to $LOG, shows the tail on failure
+run() {
+  local label="$1"; shift
+  ( "$@" ) >>"$LOG" 2>&1 &
+  local pid=$! i=0 sp='|/-\' t0=$SECONDS
+  while kill -0 "$pid" 2>/dev/null; do
+    printf '\r  %s %s (%ss)' "${sp:i++%4:1}" "$label" $((SECONDS - t0)); sleep 0.2
+  done
+  if wait "$pid"; then printf '\r  \e[32mok\e[0m %s (%ss)      \n' "$label" $((SECONDS - t0))
+  else printf '\r  \e[31mFAILED\e[0m %s\n' "$label"; tail -n 20 "$LOG"; echo "Full log: $LOG"; return 1; fi
+}
+# ask for the sudo password once, up front, and keep it fresh so the spinner never hides a prompt
+echo "inklingling needs sudo for system packages. Enter your Linux password if asked (typing is invisible)."
+sudo -v
+( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
 [ "$(id -u)" -ne 0 ] || { echo "Run as your normal user, not root (Claude Code refuses to skip permissions as root)."; exit 1; }
 if [ -z "$PROJECT" ]; then PROJECT="$(cat "$CFG_DIR/current" 2>/dev/null || echo "$HOME/ali-game")"; fi
 
 step "System packages"
-sudo apt-get update -qq
-sudo apt-get install -y -qq git jq tmux curl ca-certificates imagemagick python3 procps openssl >/dev/null
+run "updating package lists" sudo apt-get update -qq
+run "installing git, jq, tmux, curl, imagemagick, python3" sudo apt-get install -y -qq git jq tmux curl ca-certificates imagemagick python3 procps openssl
 
 step "Node.js 22+"
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - >/dev/null
-  sudo apt-get install -y -qq nodejs >/dev/null
+  run "adding the Node.js 22 repository" bash -c 'curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -'
+  run "installing Node.js" sudo apt-get install -y -qq nodejs
 fi
 node -v
 
 step "Claude Code"
 export PATH="$HOME/.local/bin:$PATH"
-command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
+command -v claude >/dev/null || run "installing Claude Code" bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
 claude --version || true
 
 step "Headless Chromium libraries (screenshots)"
-sudo npx -y playwright@latest install-deps chromium >/dev/null 2>&1 || echo "playwright install-deps failed; screenshots may not work"
+run "installing Chromium libraries (can take a few minutes)" sudo npx -y playwright@latest install-deps chromium || echo "  screenshots may not work"
 
 if [ $WANT_DOCKER -eq 1 ]; then
   step "Docker + SearXNG (search engine for the agent)"
   if ! command -v docker >/dev/null; then
-    sudo apt-get install -y -qq docker.io >/dev/null
+    run "installing Docker" sudo apt-get install -y -qq docker.io
     sudo usermod -aG docker "$USER"
-    sudo systemctl enable --now docker 2>/dev/null || sudo service docker start
+    run "starting Docker" bash -c 'sudo systemctl enable --now docker 2>/dev/null || sudo service docker start'
   fi
   DOCKER="docker"; docker ps >/dev/null 2>&1 || DOCKER="sudo docker"
   mkdir -p "$HOME/searxng"
@@ -63,13 +79,12 @@ search:
 EOF
   fi
   $DOCKER rm -f searxng >/dev/null 2>&1 || true
-  $DOCKER run -d --name searxng --restart unless-stopped -p 127.0.0.1:8888:8080 -v "$HOME/searxng:/etc/searxng" searxng/searxng >/dev/null
-  echo "SearXNG on 127.0.0.1:8888"
+  run "starting SearXNG on 127.0.0.1:8888 (first time downloads the image)" $DOCKER run -d --name searxng --restart unless-stopped -p 127.0.0.1:8888:8080 -v "$HOME/searxng:/etc/searxng" searxng/searxng
 fi
 
 if [ $WANT_POLY -eq 1 ]; then
   step "PolyStrata (local model server)"
-  [ -d "$HOME/PolyStrata" ] || git clone -q https://github.com/VecSzn/PolyStrata "$HOME/PolyStrata"
+  [ -d "$HOME/PolyStrata" ] || run "downloading PolyStrata" git clone -q https://github.com/VecSzn/PolyStrata "$HOME/PolyStrata"
   echo "PolyStrata in ~/PolyStrata"
 fi
 
