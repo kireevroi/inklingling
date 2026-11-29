@@ -12,15 +12,17 @@ Runs Claude Code in an endless, unattended loop on a **local model**. It has a q
 
 All three need an NVIDIA GPU for the model. Don't install as root/admin.
 
+**The model.** By default the installers set up [PolyStrata](https://github.com/simplexai-labs/PolyStrata) with **Inkling 2 Mini Prime** ([nokeepai/Inkling-2-Mini-Prime-GGUF](https://huggingface.co/nokeepai/Inkling-2-Mini-Prime-GGUF), IQ3_M, about 13 GB download). Prime is Inkling 2 Mini with a loop fix: far fewer endless thinking loops, which matters a lot for an unattended agent. PolyStrata asks a few questions during setup; the installer tells you what to answer. Skip this with `--no-prime` / `-NoPrime` (PolyStrata's stock model) or `--no-polystrata` / `-SkipPolyStrata` (your own server on `127.0.0.1:8080`, any Anthropic-compatible API).
+
 ### Linux
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kireevroi/inklingling/main/get.sh | bash
-cd ~/PolyStrata && ./setup.sh          # once: picks a model for your GPU and downloads it
 inklingling doctor
 inklingling start
 ```
 Options go after `bash -s --`, e.g. `... | bash -s -- --project ~/my-game --no-polystrata`:
 - `--project DIR`: project folder (default `~/my-project`). An existing folder is adopted with its history, not wiped.
+- `--no-prime`: PolyStrata's stock model instead of Prime.
 - `--no-polystrata`: you run your own model server.
 - `--no-docker`: skip the SearXNG search engine.
 
@@ -34,7 +36,8 @@ Or choose up front, with options:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kireevroi/inklingling/main/get.ps1))) -Mode hybrid -LlmLauncher 'C:\path\start.cmd'
 ```
 - `-Mode hybrid|windows`
-- `-LlmLauncher 'C:\path\start.cmd'`: your own script that starts the model server (default: PolyStrata, downloaded if missing).
+- `-LlmLauncher 'C:\path\start.cmd'`: your own script that starts the model server (default: PolyStrata with Prime, downloaded if missing).
+- `-NoPrime`: PolyStrata's stock model instead of Prime.
 - `-Project`: project folder. An existing folder is adopted, not wiped.
 - `-Distro 'Ubuntu-24.04'` (hybrid only): which WSL distro to use.
 - `-SkipPolyStrata`: you run some other server on `127.0.0.1:8080`.

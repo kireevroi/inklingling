@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # inklingling installer for Linux (Ubuntu/Debian, incl. WSL).
-# usage: ./install.sh [--project DIR] [--no-polystrata] [--no-docker] [--win-llm-launcher 'C:\path\to\start.cmd']
+# usage: ./install.sh [--project DIR] [--no-polystrata] [--no-prime] [--no-docker] [--model NAME] [--win-llm-launcher 'C:\path\to\start.cmd']
 # Re-running it updates an existing install and keeps your config and current project.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CFG_DIR="$HOME/.config/inklingling"; CFG="$CFG_DIR/config.sh"
-PROJECT=""; WANT_POLY=1; WANT_DOCKER=1; WIN_LAUNCHER=""
+PROJECT=""; WANT_POLY=1; WANT_DOCKER=1; WIN_LAUNCHER=""; WANT_PRIME=1; MODEL_NAME=""
 [ -f "$CFG" ] && WANT_POLY=0   # re-install/update: don't touch the model server setup
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROJECT="$2"; shift 2;;
     --no-polystrata) WANT_POLY=0; shift;;
     --polystrata) WANT_POLY=1; shift;;
+    --no-prime) WANT_PRIME=0; shift;;
+    --model) MODEL_NAME="$2"; shift 2;;
     --no-docker) WANT_DOCKER=0; shift;;
     --win-llm-launcher) WIN_LAUNCHER="$2"; WANT_POLY=0; shift 2;;
     *) echo "unknown option $1"; exit 1;;
@@ -84,8 +86,28 @@ fi
 
 if [ $WANT_POLY -eq 1 ]; then
   step "PolyStrata (local model server)"
-  [ -d "$HOME/PolyStrata" ] || run "downloading PolyStrata" git clone -q https://github.com/VecSzn/PolyStrata "$HOME/PolyStrata"
-  echo "PolyStrata in ~/PolyStrata"
+  POLY="$HOME/PolyStrata"
+  [ -d "$POLY" ] || run "downloading PolyStrata" git clone -q https://github.com/simplexai-labs/PolyStrata "$POLY"
+  if [ $WANT_PRIME -eq 1 ]; then
+    step "Inkling 2 Mini Prime (the model inklingling is tuned for)"
+    MD="$HOME/models"; mkdir -p "$MD"
+    HF="https://huggingface.co/nokeepai/Inkling-2-Mini-Prime-GGUF/resolve/main"
+    for f in Inkling-2-Mini-Prime-IQ3_M.gguf mmproj-Inkling-2-Mini-Q8_0.gguf; do
+      if [ -s "$MD/$f" ] && [ "$(stat -c %s "$MD/$f")" -gt 50000000 ]; then echo "  ok $f already downloaded"; continue; fi
+      echo "  downloading $f (Prime is ~13 GB; re-running resumes)"
+      curl -L -C - --fail --progress-bar -o "$MD/$f" "$HF/$f"
+    done
+    if ! ls "$POLY"/terminal/strata-*prime*.json >/dev/null 2>&1; then
+      echo -e "\e[33m  PolyStrata will ask a few questions. Answer: Images y; Context 128K if your RAM allows (Claude Code compacts at 100K), else 64K; Conversation cache y\e[0m"
+      (cd "$POLY" && ./setup.sh --custom-gguf "$MD/Inkling-2-Mini-Prime-IQ3_M.gguf" --no-start) </dev/tty || echo "  PolyStrata setup didn't finish; run it yourself: cd $POLY && ./setup.sh --custom-gguf $MD/Inkling-2-Mini-Prime-IQ3_M.gguf"
+    fi
+    PCFG=$(ls "$POLY"/terminal/strata-*prime*.json 2>/dev/null | head -1)
+    if [ -n "$PCFG" ]; then
+      tmp=$(mktemp) && jq '.aliases=["inkling-2-mini-prime"] | .switch_on_request=true | .sampling={"temperature":0.6,"top_p":1.0} | .reasoning_effort=0.9 | .reasoning_budget_tokens=4096' "$PCFG" > "$tmp" && mv "$tmp" "$PCFG"
+      echo "  configured $(basename "$PCFG"): alias inkling-2-mini-prime, temp 0.6, effort 0.9, thinking budget 4096"
+      MODEL_NAME="inkling-2-mini-prime"
+    fi
+  fi
 fi
 
 step "Config"
@@ -97,6 +119,7 @@ if [ ! -f "$CFG" ]; then
 else
   echo "Keeping existing $CFG"
 fi
+if [ -n "$MODEL_NAME" ]; then sed -i "s|^MODEL=.*|MODEL=\"$MODEL_NAME\"|" "$CFG"; echo "Model: $MODEL_NAME"; fi
 if [ -n "$WIN_LAUNCHER" ]; then
   sed -i '/# >>> windows llm >>>/,/# <<< windows llm <<</d' "$CFG"
   cat >> "$CFG" <<EOF
@@ -152,8 +175,7 @@ fi
 
 step "Done"
 if [ $WANT_POLY -eq 1 ] && ! curl -s -m 3 "${BASE_URL}/v1/models" >/dev/null; then
-  echo "Set up the model once (picks a model for your GPU and downloads it):"
-  echo "  cd ~/PolyStrata && ./setup.sh            # or: ./setup.sh --setup --gguf-dir /path/to/gguf"
+  echo "Model server isn't running yet; 'inklingling start' launches it (first start takes a few minutes)."
 fi
 cat <<EOF
 Commands (any terminal):

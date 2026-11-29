@@ -7,12 +7,14 @@ usage (PowerShell, in this folder):
 options:
   -LlmLauncher 'C:\path\start.cmd'   your own script/bat that starts the model server (default: PolyStrata's START-HERE.bat)
   -Project 'C:\path\my-game'         project folder (default: current project, else %USERPROFILE%\my-project; an existing folder is adopted)
+  -NoPrime                           use PolyStrata's stock model instead of Inkling 2 Mini Prime
   -SkipPolyStrata                    don't download PolyStrata (you run some other server on 127.0.0.1:8080)
 #>
 param(
   [string]$LlmLauncher = "",
   [string]$Project = "",
-  [switch]$SkipPolyStrata
+  [switch]$SkipPolyStrata,
+  [switch]$NoPrime
 )
 $ErrorActionPreference = "Stop"
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
@@ -67,29 +69,19 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 }
 
 Step "Model server"
+. (Join-Path $PSScriptRoot "win\polystrata.ps1")
 $cfgDir = Join-Path $env:APPDATA "inklingling"; $cfgFile = Join-Path $cfgDir "config.json"
 $firstInstall = -not (Test-Path $cfgFile)
+$ModelName = ""
 if ($LlmLauncher) {
   if (-not (Test-Path $LlmLauncher)) { Fail "Launcher not found: $LlmLauncher" }
-} elseif ($firstInstall) {
-  $LlmLauncher = @(
-    (Join-Path $env:USERPROFILE "Documents\PolyStrata\START-HERE.bat"),
-    (Join-Path $env:USERPROFILE "PolyStrata\START-HERE.bat"),
-    "C:\PolyStrata\START-HERE.bat"
-  ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if (-not $LlmLauncher -and -not $SkipPolyStrata) {
-    $dest = Join-Path $env:USERPROFILE "Documents\PolyStrata"
-    Write-Host "Downloading PolyStrata to $dest"
-    $zip = Join-Path $env:TEMP "polystrata.zip"
-    Invoke-WebRequest "https://github.com/VecSzn/PolyStrata/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing
-    $tmp = Join-Path $env:TEMP "polystrata-extract"
-    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-    Expand-Archive $zip -DestinationPath $tmp
-    Move-Item (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName $dest
-    Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    $LlmLauncher = Join-Path $dest "START-HERE.bat"
-    Write-Host "Opening PolyStrata setup in a new window: pick a model, let it download, and leave the window open." -ForegroundColor Yellow
-    Start-Process -FilePath $LlmLauncher -WorkingDirectory $dest
+} elseif ($firstInstall -and -not $SkipPolyStrata) {
+  if ($NoPrime) {
+    $LlmLauncher = @((Join-Path $env:USERPROFILE "Documents\PolyStrata\START-HERE.bat"), "C:\PolyStrata\START-HERE.bat") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $LlmLauncher) { Write-Host "Install PolyStrata yourself (https://github.com/simplexai-labs/PolyStrata), then re-run with -LlmLauncher." -ForegroundColor Yellow }
+  } else {
+    $LlmLauncher = Install-PolyStrataPrime
+    if ($LlmLauncher) { $ModelName = "inkling-2-mini-prime" }
   }
 }
 if ($LlmLauncher) { Write-Host "Launcher: $LlmLauncher" }
@@ -104,7 +96,7 @@ if ((Resolve-Path $PSScriptRoot).Path -ne $app) {
 New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 if ($firstInstall) {
   $cfg = [ordered]@{
-    BaseUrl = "http://127.0.0.1:8080"; Model = ""; AuthToken = "local"
+    BaseUrl = "http://127.0.0.1:8080"; Model = "$ModelName"; AuthToken = "local"
     ClaudeConfigDir = (Join-Path $env:USERPROFILE ".claude-local")
     LlmLauncher = "$LlmLauncher"
     UnloadUrl = "http://127.0.0.1:8080/unload"
@@ -115,7 +107,11 @@ if ($firstInstall) {
   $cfg | ConvertTo-Json | Set-Content -Path $cfgFile -Encoding UTF8
   Write-Host "Created $cfgFile"
 } else {
-  if ($LlmLauncher) { $c = Get-Content $cfgFile -Raw | ConvertFrom-Json; $c.LlmLauncher = $LlmLauncher; $c | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8 }
+  if ($LlmLauncher) {
+    $c = Get-Content $cfgFile -Raw | ConvertFrom-Json; $c.LlmLauncher = $LlmLauncher
+    if ($ModelName) { $c.Model = $ModelName }
+    $c | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
+  }
   Write-Host "Keeping existing $cfgFile"
 }
 $ccd = (Get-Content $cfgFile -Raw | ConvertFrom-Json).ClaudeConfigDir

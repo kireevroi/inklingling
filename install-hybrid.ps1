@@ -9,13 +9,15 @@ options:
   -LlmLauncher 'C:\path\start.cmd'   your own script/bat that starts the model server (default: PolyStrata's START-HERE.bat)
   -Project '~/my-game'               project folder inside WSL (default: current project, else ~/my-project; an existing folder is adopted, not wiped)
   -Distro 'Ubuntu'                   which WSL distro to use (default: your default distro, never docker-desktop)
+  -NoPrime                           use PolyStrata's stock model instead of Inkling 2 Mini Prime
   -SkipPolyStrata                    don't download PolyStrata (you run some other server on 127.0.0.1:8080)
 #>
 param(
   [string]$LlmLauncher = "",
   [string]$Project = "",
   [string]$Distro = "",
-  [switch]$SkipPolyStrata
+  [switch]$SkipPolyStrata,
+  [switch]$NoPrime
 )
 $ErrorActionPreference = "Stop"
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
@@ -54,28 +56,18 @@ if ($cfgText -notmatch "networkingMode\s*=\s*mirrored") {
 } else { Write-Host "Already mirrored" }
 
 Step "Model server"
+. (Join-Path $PSScriptRoot "win\polystrata.ps1")
+$ModelName = ""
 if ($LlmLauncher) {
   if (-not (Test-Path $LlmLauncher)) { Fail "Launcher not found: $LlmLauncher" }
-} else {
-  $LlmLauncher = @(
-    (Join-Path $env:USERPROFILE "Documents\PolyStrata\START-HERE.bat"),
-    (Join-Path $env:USERPROFILE "PolyStrata\START-HERE.bat"),
-    "C:\PolyStrata\START-HERE.bat"
-  ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-}
-if (-not $LlmLauncher -and -not $SkipPolyStrata) {
-  $dest = Join-Path $env:USERPROFILE "Documents\PolyStrata"
-  Write-Host "Downloading PolyStrata to $dest"
-  $zip = Join-Path $env:TEMP "polystrata.zip"
-  Invoke-WebRequest "https://github.com/VecSzn/PolyStrata/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing
-  $tmp = Join-Path $env:TEMP "polystrata-extract"
-  if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-  Expand-Archive $zip -DestinationPath $tmp
-  Move-Item (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName $dest
-  Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
-  $LlmLauncher = Join-Path $dest "START-HERE.bat"
-  Write-Host "Opening PolyStrata setup in a new window: pick a model, let it download, and leave the window open." -ForegroundColor Yellow
-  Start-Process -FilePath $LlmLauncher -WorkingDirectory $dest
+} elseif (-not $SkipPolyStrata) {
+  if ($NoPrime) {
+    $LlmLauncher = @((Join-Path $env:USERPROFILE "Documents\PolyStrata\START-HERE.bat"), "C:\PolyStrata\START-HERE.bat") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $LlmLauncher) { Write-Host "Install PolyStrata yourself (https://github.com/simplexai-labs/PolyStrata), then re-run with -LlmLauncher." -ForegroundColor Yellow }
+  } else {
+    $LlmLauncher = Install-PolyStrataPrime
+    if ($LlmLauncher) { $ModelName = "inkling-2-mini-prime" }
+  }
 }
 if ($LlmLauncher) { Write-Host "Launcher: $LlmLauncher" } else { Write-Host "No launcher: start your model server yourself on 127.0.0.1:8080." }
 
@@ -84,6 +76,7 @@ $src = (wsl.exe -d $Distro -e wslpath -a "$PSScriptRoot").Trim()
 if (-not $src) { Fail "Could not map $PSScriptRoot into WSL." }
 $launchArg = if ($LlmLauncher) { "--win-llm-launcher '$($LlmLauncher -replace "'", "'\''")'" } else { "--no-polystrata" }
 $projArg = if ($Project) { "--project $Project" } else { "" }
+if ($ModelName) { $projArg += " --model $ModelName" }
 $cmd = "set -e; rm -rf ~/.inklingling-app; cp -r '$src' ~/.inklingling-app; cd ~/.inklingling-app; sed -i 's/\r`$//' install.sh; bash install.sh $projArg $launchArg"
 wsl.exe -d $Distro -e bash -lc $cmd
 if ($LASTEXITCODE -ne 0) { Fail "WSL install failed, see above." }
