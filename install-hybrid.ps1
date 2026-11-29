@@ -4,7 +4,7 @@ The model server (PolyStrata) runs natively on Windows; the agent loop runs in W
 After install, `inklingling start|stop|pause|resume|status|...` works from any PowerShell, cmd or WSL terminal.
 
 usage (PowerShell, in this folder):
-  powershell -ExecutionPolicy Bypass -File .\install.ps1
+  powershell -ExecutionPolicy Bypass -File .\install-hybrid.ps1
 options:
   -LlmLauncher 'C:\path\start.cmd'   your own script/bat that starts the model server (default: PolyStrata's START-HERE.bat)
   -Project '~/my-game'               project folder inside WSL (default: current project, else ~/ali-game; an existing folder is adopted, not wiped)

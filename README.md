@@ -2,16 +2,17 @@
 
 Runs Claude Code in an endless, unattended loop on a **local model**. It has a quality gate with auto-revert, a critic, an inbox for talking to the agent, and pause/resume to free the GPU. It ships with a spec for a pixel-art roguelite about Ali; swap `AGENTS.md` for anything else.
 
-## Install
+## Install: pick one of three setups
 
-| | Model server | Agent loop |
-|---|---|---|
-| **Linux** | PolyStrata (or any Anthropic-compatible server) on Linux | Linux |
-| **Windows** | PolyStrata on Windows (native, fastest on small GPUs) | WSL, invisible to you |
+| Setup | Model server | Agent loop | Live view | Install from |
+|---|---|---|---|---|
+| **Linux** | Linux | Linux | tmux | Linux terminal |
+| **Hybrid** | Windows (native, fastest on small GPUs) | WSL, invisible to you | tmux | PowerShell |
+| **Windows** | Windows | Windows (PowerShell, Claude Code uses Git Bash) | PowerShell window | PowerShell |
 
-Both need an NVIDIA GPU for the model. Don't install as root.
+All three need an NVIDIA GPU for the model. Don't install as root/admin.
 
-### Linux (and WSL)
+### Linux
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kireevroi/inklingling/main/get.sh | bash
 cd ~/PolyStrata && ./setup.sh          # once: picks a model for your GPU and downloads it
@@ -23,29 +24,32 @@ Options go after `bash -s --`, e.g. `... | bash -s -- --project ~/my-game --no-p
 - `--no-polystrata`: you run your own model server.
 - `--no-docker`: skip the SearXNG search engine.
 
-### Windows
-In PowerShell:
+### Hybrid and Windows
+In PowerShell (it asks which of the two you want):
 ```powershell
 irm https://raw.githubusercontent.com/kireevroi/inklingling/main/get.ps1 | iex
 ```
-This installs Ubuntu in WSL if needed, turns on mirrored networking, finds PolyStrata (or downloads it and opens its setup), installs the loop in WSL, and adds an `inklingling` command to Windows.
-
-With options:
+Or choose up front, with options:
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kireevroi/inklingling/main/get.ps1))) -LlmLauncher 'C:\path\start.cmd'
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kireevroi/inklingling/main/get.ps1))) -Mode hybrid -LlmLauncher 'C:\path\start.cmd'
 ```
-- `-LlmLauncher 'C:\path\start.cmd'`: your own script that starts the model server.
-- `-Project '~/my-game'`: project folder in WSL. An existing folder is adopted, not wiped.
-- `-Distro 'Ubuntu-24.04'`: which WSL distro to use.
+- `-Mode hybrid|windows`
+- `-LlmLauncher 'C:\path\start.cmd'`: your own script that starts the model server (default: PolyStrata, downloaded if missing).
+- `-Project`: project folder. An existing folder is adopted, not wiped.
+- `-Distro 'Ubuntu-24.04'` (hybrid only): which WSL distro to use.
 - `-SkipPolyStrata`: you run some other server on `127.0.0.1:8080`.
+
+**Hybrid** installs Ubuntu in WSL if needed, turns on mirrored networking, and installs the loop in WSL. **Windows** installs Git, Node, jq, ImageMagick and Claude Code with winget. Web search needs Docker Desktop in both Windows setups; without it, the agent works without search.
+
+Both add an `inklingling` command to PowerShell and cmd.
 
 ### Update
 `inklingling update`. It keeps your config and projects.
 
-## Commands (any terminal)
+## Commands (same in all three setups)
 | | |
 |---|---|
-| `inklingling start` | Start the model server if it's down, start the loop if it isn't running, open the live view. Detach with `Ctrl-b d`; it keeps running. `--detach` skips the view. |
+| `inklingling start` | Start the model server if it's down, start the loop if it isn't running, open the live view. Leaving the view (tmux: `Ctrl-b d`, Windows: `Ctrl-C`) keeps the loop running. `--detach` skips the view. |
 | `inklingling stop` | Stop everything now and unload the model. `--soft` waits for the current iteration. |
 | `inklingling pause` | Kill the running agent and free the GPU (for gaming). Unfinished work is kept and picked up on resume. `--keep-model` keeps it in VRAM. |
 | `inklingling resume` | Continue. |
@@ -58,7 +62,7 @@ With options:
 | `inklingling doctor` / `config` / `unload` / `help` | |
 
 ## Config
-`~/.config/inklingling/config.sh` (`inklingling config` opens it): server URL, model, how to start and unload the server, iteration timeout, critic frequency, smoke gate command, sandbox, protected ports.
+`~/.config/inklingling/config.sh` on Linux/hybrid, `%APPDATA%\inklingling\config.json` on Windows (`inklingling config` opens it): server URL, model, how to start and unload the server, iteration timeout, critic frequency, smoke gate command, sandbox, protected ports.
 
 ## How it works
 - Each iteration is a fresh `claude -p` session with no memory. Its memory is the repo: `AGENTS.md` (spec), `HARNESS.md` (generated loop rules), `PROGRESS.md`, `INBOX.md`, git history.

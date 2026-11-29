@@ -121,7 +121,11 @@ write_scaffold() {  # $1 = dir with AGENTS.md; safe to run on an existing repo
   done
 }
 
-git_init() { (cd "$1" && git init -q && git add -A && git commit -qm "$2" && git tag -f last-good >/dev/null); }
+git_identity() {  # commits fail without one; set a local fallback only if none is configured
+  git config user.email >/dev/null || git config user.email "inklingling@localhost"
+  git config user.name >/dev/null || git config user.name "inklingling"
+}
+git_init() { (cd "$1" && git init -q && git_identity && git add -A && git commit -qm "$2" && git tag -f last-good >/dev/null); }
 
 cmd_new() {
   local dir="" spec="$HOME_DIR/templates/AGENTS.md"
@@ -146,6 +150,7 @@ cmd_adopt() {  # turn an existing folder/repo into a project, keeping its histor
   (
     cd "$dir" || exit 1
     [ -d .git ] || git init -q
+    git_identity
     for f in INBOX.md HARNESS.md; do git rm -q --cached "$f" 2>/dev/null; done
     git add -A && git commit -qm "adopt into inklingling" >/dev/null 2>&1
     git tag -f last-good >/dev/null
