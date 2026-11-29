@@ -6,7 +6,7 @@ usage (PowerShell, in this folder):
   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 options:
   -LlmLauncher 'C:\path\start.cmd'   your own script/bat that starts the model server (default: PolyStrata's START-HERE.bat)
-  -Project 'C:\path\my-game'         project folder (default: current project, else %USERPROFILE%\ali-game; an existing folder is adopted)
+  -Project 'C:\path\my-game'         project folder (default: current project, else %USERPROFILE%\my-project; an existing folder is adopted)
   -SkipPolyStrata                    don't download PolyStrata (you run some other server on 127.0.0.1:8080)
 #>
 param(
@@ -128,7 +128,7 @@ Write-Host "Command: inklingling ($shim)"
 Step "Project"
 $cli = Join-Path $app "win\inklingling.ps1"
 $cur = Join-Path $cfgDir "current"
-if (-not $Project) { $Project = if (Test-Path $cur) { (Get-Content $cur -Raw).Trim() } else { Join-Path $env:USERPROFILE "ali-game" } }
+if (-not $Project) { $Project = if (Test-Path $cur) { (Get-Content $cur -Raw).Trim() } else { Join-Path $env:USERPROFILE "my-project" } }
 if (Test-Path (Join-Path $Project ".harness")) { Set-Content -Path $cur -Value $Project; Write-Host "Project exists: $Project" }
 elseif ((Test-Path $Project) -and (Get-ChildItem $Project -Force | Select-Object -First 1)) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cli adopt $Project }
 else { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cli new $Project }
@@ -136,6 +136,7 @@ else { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cli new $Proje
 Step "Done"
 Write-Host @"
 Open a NEW terminal (so PATH updates apply), then:
+  1. write your spec in the project's AGENTS.md (it's a template; 'inklingling path' shows where)
   inklingling doctor     check everything
   inklingling start      start model server + loop, show the live view (Ctrl-C closes the view only)
   inklingling pause      free the GPU, then: inklingling resume

@@ -24,7 +24,7 @@ inklingling: autonomous Claude Code loop on a local model (Windows)
   inklingling view             live view
 
   inklingling reset            back up the project and start over (keeps spec, references, inbox)
-  inklingling new <dir>        create another project [--spec FILE]
+  inklingling new <dir>        create a project [--spec FILE | --example ali-roguelite]
   inklingling adopt <dir>      turn an existing folder/repo into a project (keeps history)
   inklingling use <dir>        switch the current project
   inklingling unload           unload the model from the GPU
@@ -90,18 +90,38 @@ function Write-Scaffold($dir) {
   }
 }
 
+function Test-Template($dir) {
+  $f = Join-Path $dir "AGENTS.md"
+  return (Test-Path $f) -and ((Get-Content $f -TotalCount 3) -join "`n") -match "INKLINGLING-TEMPLATE"
+}
+
+function Show-TemplateNote($dir) {
+  Write-Host ""
+  Write-Warn "========================================================================"
+  Write-Warn " Next: write your spec in $dir\AGENTS.md"
+  Write-Warn " It's a template right now; 'inklingling start' won't run until you edit it"
+  Write-Warn " and delete its first line. Full example: inklingling new <dir> --example ali-roguelite"
+  Write-Warn "========================================================================"
+}
+
 function Set-Current($dir) { New-Item -ItemType Directory -Force -Path $script:CfgDir | Out-Null; Set-Content -Path $CurrentF -Value $dir }
 
 function Invoke-New([string[]]$a) {
   $dir = $null; $spec = Join-Path $Templates "AGENTS.md"
-  for ($k = 0; $k -lt $a.Count; $k++) { if ($a[$k] -eq "--spec") { $spec = $a[$k + 1]; $k++ } else { $dir = $a[$k] } }
-  if (-not $dir) { Write-Bad "usage: inklingling new <dir> [--spec FILE]"; exit 1 }
+  for ($k = 0; $k -lt $a.Count; $k++) {
+    if ($a[$k] -eq "--spec") { $spec = $a[$k + 1]; $k++ }
+    elseif ($a[$k] -eq "--example") { $spec = Join-Path $script:AppDir "examples\$($a[$k + 1])\AGENTS.md"; $k++ }
+    else { $dir = $a[$k] }
+  }
+  if (-not $dir) { Write-Bad "usage: inklingling new <dir> [--spec FILE | --example ali-roguelite]"; exit 1 }
+  if (-not (Test-Path $spec)) { Write-Bad "spec not found: $spec"; exit 1 }
   if (Test-Path (Join-Path $dir ".harness")) { Write-Bad "$dir is already a project"; exit 1 }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null; $dir = (Resolve-Path $dir).Path
   Copy-Item $spec (Join-Path $dir "AGENTS.md")
   Write-Scaffold $dir
   Push-Location $dir; & git init -q; Set-GitIdentity; & git add -A; & git commit -qm "init" | Out-Null; & git tag -f last-good | Out-Null; Pop-Location
   Set-Current $dir; Write-Ok "Project created: $dir (now current)"
+  if (Test-Template $dir) { Show-TemplateNote $dir }
 }
 
 function Invoke-Adopt($dir) {
@@ -118,6 +138,7 @@ function Invoke-Adopt($dir) {
   & git add -A; & git commit -qm "adopt into inklingling" 2>$null | Out-Null; & git tag -f last-good | Out-Null
   Pop-Location
   Set-Current $dir; Write-Ok "Adopted $dir (now current). Its history and files are kept."
+  if (Test-Template $dir) { Show-TemplateNote $dir }
 }
 
 function Start-Llm {
@@ -149,6 +170,7 @@ function Set-GitIdentity {
 switch ($cmd) {
   { $_ -in "start", "up", "run" } {
     $p = Get-Project; $h = Join-Path $p ".harness"
+    if (Test-Template $p) { Write-Bad "$p\AGENTS.md is still the template. Write your spec there and delete its first line (INKLINGLING-TEMPLATE), then start again."; exit 1 }
     if (-not (Start-Llm)) { exit 1 }
     Remove-Item (Join-Path $h "PAUSE") -Force -ErrorAction SilentlyContinue
     if (-not (Get-LoopPid $h)) {

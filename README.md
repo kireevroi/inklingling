@@ -1,6 +1,6 @@
 # inklingling
 
-Runs Claude Code in an endless, unattended loop on a **local model**. It has a quality gate with auto-revert, a critic, an inbox for talking to the agent, and pause/resume to free the GPU. It ships with a spec for a pixel-art roguelite about Ali; swap `AGENTS.md` for anything else.
+Runs Claude Code in an endless, unattended loop on a **local model**. It has a quality gate with auto-revert, a critic, an inbox for talking to the agent, and pause/resume to free the GPU. You describe what to build in `AGENTS.md`; the loop keeps working on it for days.
 
 ## Install: pick one of three setups
 
@@ -20,7 +20,7 @@ inklingling doctor
 inklingling start
 ```
 Options go after `bash -s --`, e.g. `... | bash -s -- --project ~/my-game --no-polystrata`:
-- `--project DIR`: project folder (default `~/ali-game`). An existing folder is adopted with its history, not wiped.
+- `--project DIR`: project folder (default `~/my-project`). An existing folder is adopted with its history, not wiped.
 - `--no-polystrata`: you run your own model server.
 - `--no-docker`: skip the SearXNG search engine.
 
@@ -42,6 +42,16 @@ Or choose up front, with options:
 **Hybrid** installs Ubuntu in WSL if needed, turns on mirrored networking, and installs the loop in WSL. **Windows** installs Git, Node, jq, ImageMagick and Claude Code with winget. Web search needs Docker Desktop in both Windows setups; without it, the agent works without search.
 
 Both add an `inklingling` command to PowerShell and cmd.
+
+## Write your spec (required)
+After install, the project's `AGENTS.md` is a **template**. Replace every `TODO` with what you want built, then delete its first line (`INKLINGLING-TEMPLATE`). `inklingling start` refuses to run until you do.
+
+The more concrete the spec, the better the result: benchmarks to match, minimum feature counts, phases with measurable "done" criteria, and above all a smoke test (`npm run smoke`) that proves the project works. Every iteration that breaks it is reverted.
+
+For a complete example, see [`examples/ali-roguelite/AGENTS.md`](examples/ali-roguelite/AGENTS.md): a pixel-art roguelite with research, a CPU playtest bot, visual checks and comparison against reference games. To start from it:
+```bash
+inklingling new ~/ali-game --example ali-roguelite
+```
 
 ### Update
 `inklingling update`. It keeps your config and projects.
@@ -73,7 +83,7 @@ Both add an `inklingling` command to PowerShell and cmd.
 
 ## Project layout
 ```
-AGENTS.md              the spec (yours to edit)
+AGENTS.md              the spec (yours to write; starts as a template)
 HARNESS.md             generated loop rules (don't edit)
 CLAUDE.md              imports both
 INBOX.md               your requests (not in git, survives reverts)

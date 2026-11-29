@@ -7,7 +7,7 @@ usage (PowerShell, in this folder):
   powershell -ExecutionPolicy Bypass -File .\install-hybrid.ps1
 options:
   -LlmLauncher 'C:\path\start.cmd'   your own script/bat that starts the model server (default: PolyStrata's START-HERE.bat)
-  -Project '~/my-game'               project folder inside WSL (default: current project, else ~/ali-game; an existing folder is adopted, not wiped)
+  -Project '~/my-game'               project folder inside WSL (default: current project, else ~/my-project; an existing folder is adopted, not wiped)
   -Distro 'Ubuntu'                   which WSL distro to use (default: your default distro, never docker-desktop)
   -SkipPolyStrata                    don't download PolyStrata (you run some other server on 127.0.0.1:8080)
 #>
@@ -96,6 +96,7 @@ Write-Host "Created $shim"
 Step "Done"
 Write-Host @"
 From any PowerShell / cmd / WSL terminal:
+  1. write your spec in the project's AGENTS.md (it's a template; 'inklingling path' shows where)
   inklingling doctor     check everything
   inklingling start      start model server + loop, open the live view (detach: Ctrl-b d)
   inklingling pause      free the GPU, then: inklingling resume

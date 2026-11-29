@@ -35,7 +35,7 @@ echo "inklingling needs sudo for system packages. Enter your Linux password if a
 sudo -v
 ( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
 [ "$(id -u)" -ne 0 ] || { echo "Run as your normal user, not root (Claude Code refuses to skip permissions as root)."; exit 1; }
-if [ -z "$PROJECT" ]; then PROJECT="$(cat "$CFG_DIR/current" 2>/dev/null || echo "$HOME/ali-game")"; fi
+if [ -z "$PROJECT" ]; then PROJECT="$(cat "$CFG_DIR/current" 2>/dev/null || echo "$HOME/my-project")"; fi
 
 step "System packages"
 run "updating package lists" sudo apt-get update -qq
@@ -157,6 +157,7 @@ if [ $WANT_POLY -eq 1 ] && ! curl -s -m 3 "${BASE_URL}/v1/models" >/dev/null; th
 fi
 cat <<EOF
 Commands (any terminal):
+  1. write your spec in $PROJECT/AGENTS.md (a template until you do; start refuses to run on it)
   inklingling doctor     check everything
   inklingling start      start (model server + loop + live view)
   inklingling help       everything else

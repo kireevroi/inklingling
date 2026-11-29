@@ -32,7 +32,7 @@ inklingling: autonomous Claude Code loop on a local model
   inklingling watch            live view in this terminal
 
   inklingling reset            back up the project and start over (keeps spec, references, inbox)
-  inklingling new <dir>        create another project [--spec FILE]
+  inklingling new <dir>        create a project [--spec FILE | --example ali-roguelite]
   inklingling adopt <dir>      turn an existing folder/repo into a project (keeps history)
   inklingling use <dir>        switch the current project
   inklingling unload           unload the model from the GPU
@@ -134,10 +134,27 @@ git_identity() {  # commits fail without one; set a local fallback only if none 
 }
 git_init() { (cd "$1" && git init -q && git_identity && git add -A && git commit -qm "$2" && git tag -f last-good >/dev/null); }
 
+template_note() {
+  echo
+  echo "${c_ylw}========================================================================${c_off}"
+  echo "${c_ylw} Next: write your spec in $1/AGENTS.md${c_off}"
+  echo "${c_ylw} It's a template right now; 'inklingling start' won't run until you edit it${c_off}"
+  echo "${c_ylw} and delete its first line. Full example: inklingling new <dir> --example ali-roguelite${c_off}"
+  echo "${c_ylw}========================================================================${c_off}"
+}
+
+is_template() { head -n 3 "$1/AGENTS.md" 2>/dev/null | grep -q 'INKLINGLING-TEMPLATE'; }
+
 cmd_new() {
   local dir="" spec="$HOME_DIR/templates/AGENTS.md"
-  while [ $# -gt 0 ]; do case "$1" in --spec) spec="$2"; shift 2;; *) dir="$1"; shift;; esac; done
-  [ -n "$dir" ] || die "usage: inklingling new <dir> [--spec FILE]"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --spec) spec="$2"; shift 2;;
+      --example) spec="$HOME_DIR/examples/$2/AGENTS.md"; shift 2;;
+      *) dir="$1"; shift;;
+    esac
+  done
+  [ -n "$dir" ] || die "usage: inklingling new <dir> [--spec FILE | --example NAME]  (examples: $(ls "$HOME_DIR/examples" | tr '\n' ' '))"
   [ -f "$spec" ] || die "spec not found: $spec"
   [ -e "$dir/.harness" ] && die "$dir is already a project"
   mkdir -p "$dir"; dir="$(cd "$dir" && pwd)"
@@ -145,6 +162,7 @@ cmd_new() {
   write_scaffold "$dir"; git_init "$dir" "init"
   mkdir -p "$CFG_DIR"; echo "$dir" > "$CFG_DIR/current"
   ok "Project created: $dir (now current)"
+  if is_template "$dir"; then template_note "$dir"; fi
 }
 
 cmd_adopt() {  # turn an existing folder/repo into a project, keeping its history and files
@@ -164,6 +182,7 @@ cmd_adopt() {  # turn an existing folder/repo into a project, keeping its histor
   )
   mkdir -p "$CFG_DIR"; echo "$dir" > "$CFG_DIR/current"
   ok "Adopted $dir (now current). Its history and files are kept."
+  if is_template "$dir"; then template_note "$dir"; fi
 }
 
 cmd_use() {
@@ -182,6 +201,9 @@ cmd_llm_start() {
 
 cmd_start() {
   project
+  if is_template "$P"; then
+    die "$P/AGENTS.md is still the template. Write your spec there and delete its first line (INKLINGLING-TEMPLATE), then start again."
+  fi
   local attach=1; [ "${1:-}" = "--detach" ] && attach=0
   cmd_llm_start || exit 1
   rm -f "$H/PAUSE"
