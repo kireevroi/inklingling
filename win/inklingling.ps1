@@ -150,6 +150,16 @@ function Start-Llm {
   Write-Host ""; Write-Bad "Model server not up after 10 min."; return $false
 }
 
+function Show-ModelWarning {
+  if ($cfg.Model) { return }
+  try { $d = (Invoke-RestMethod -Uri "$($cfg.BaseUrl)/v1/models" -TimeoutSec 5).data } catch { return }
+  $real = @($d | Where-Object { -not $_.alias_of })
+  if ($real.Count -gt 1) {
+    Write-Warn "Model is empty but the server offers $($real.Count) models; the loop uses whichever is listed first."
+    Write-Warn "Pin one in $($script:CfgFile), e.g. ""Model"": ""$($d[0].id)"""
+  }
+}
+
 function Stop-Iteration($h) {
   $f = Join-Path $h "iter.pid"
   if (Test-Path $f) { Stop-Tree ([int](Get-Content $f -Raw).Trim()) }
@@ -172,6 +182,7 @@ switch ($cmd) {
     $p = Get-Project; $h = Join-Path $p ".harness"
     if (Test-Template $p) { Write-Bad "$p\AGENTS.md is still the template. Write your spec there and delete its first line (INKLINGLING-TEMPLATE), then start again."; exit 1 }
     if (-not (Start-Llm)) { exit 1 }
+    Show-ModelWarning
     Remove-Item (Join-Path $h "PAUSE") -Force -ErrorAction SilentlyContinue
     if (-not (Get-LoopPid $h)) {
       Remove-Item (Join-Path $h "STOP") -Force -ErrorAction SilentlyContinue
@@ -280,6 +291,7 @@ switch ($cmd) {
     if (Test-Server $cfg) { Write-Ok "ok   model server $($cfg.BaseUrl)" } else { Write-Warn "MISS model server $($cfg.BaseUrl) (inklingling start launches it)"; $bad = $true }
     try { Invoke-RestMethod "http://127.0.0.1:$($cfg.SearxngPort)/search?q=test&format=json" -TimeoutSec 5 | Out-Null; Write-Ok "ok   searxng :$($cfg.SearxngPort)" }
     catch { Write-Warn "NOTE searxng :$($cfg.SearxngPort) not running: the agent can't search the web (install Docker Desktop and re-run the installer)" }
+    Show-ModelWarning
     if ($bad) { Write-Warn "Fix the MISS lines above." } else { Write-Ok "All good." }
   }
   "update" {

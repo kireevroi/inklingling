@@ -199,6 +199,15 @@ cmd_llm_start() {
   echo; die "Model server not up after 10 min."
 }
 
+model_warning() {  # MODEL empty + several models on the server = the loop may grab the wrong one
+  [ -n "${MODEL:-}" ] && return 0
+  local n; n=$(curl -s -m 5 "$BASE_URL/v1/models" | jq '[.data[] | select(.alias_of == null)] | length' 2>/dev/null || echo 0)
+  if [ "${n:-0}" -gt 1 ]; then
+    warn "MODEL is empty but the server offers $n models; the loop uses whichever is listed first."
+    warn "Pin one in $CFG, e.g.: MODEL=\"$(curl -s -m 5 "$BASE_URL/v1/models" | jq -r '.data[0].id')\""
+  fi
+}
+
 cmd_start() {
   project
   if is_template "$P"; then
@@ -206,6 +215,7 @@ cmd_start() {
   fi
   local attach=1; [ "${1:-}" = "--detach" ] && attach=0
   cmd_llm_start || exit 1
+  model_warning
   rm -f "$H/PAUSE"
   if ! loop_pid >/dev/null || ! tmux has-session -t "$SESSION" 2>/dev/null; then
     kill_strays
@@ -320,6 +330,7 @@ cmd_doctor() {
     if [ "$SANDBOX" = "off" ]; then ok "ok   sandbox disabled for projects (SANDBOX=off)"
     else warn "NOTE sandbox is ON in $CLAUDE_CFG_DIR; the agent may have no network. Set SANDBOX=off (inklingling config), then inklingling reset"; fi
   fi
+  model_warning
   [ $bad -eq 0 ] && ok "All good." || warn "Fix the MISS lines above."
 }
 
