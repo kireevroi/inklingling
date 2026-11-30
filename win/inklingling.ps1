@@ -179,6 +179,7 @@ switch ($cmd) {
       Set-Trusted $p
       $snap = Join-Path $h "run"; New-Item -ItemType Directory -Force -Path $snap | Out-Null
       Copy-Item (Join-Path $PSScriptRoot "*.ps1") $snap -Force
+      Get-ChildItem (Join-Path $Templates "prompts\*.md") | ForEach-Object { $dst = Join-Path $h "prompts\$($_.Name)"; if (-not (Test-Path $dst)) { Copy-Item $_.FullName $dst } }
       Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$snap\loop.ps1`"", "-Project", "`"$p`"" -WindowStyle Minimized -WorkingDirectory $p | Out-Null
       Start-Sleep 2; Write-Ok "Started (minimized window 'inklingling loop')."
     } else { Write-Ok "Already running." }

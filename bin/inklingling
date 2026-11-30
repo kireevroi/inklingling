@@ -212,6 +212,7 @@ cmd_start() {
     rm -f "$H/STOP"
     render_harness_md "$P"
     trust_project "$P"
+    for f in "$HOME_DIR"/templates/prompts/*.md; do [ -f "$H/prompts/$(basename "$f")" ] || cp "$f" "$H/prompts/"; done
     cp "$HOME_DIR/lib/loop.sh" "$H/run-loop.sh"
     cp "$HOME_DIR/lib/watch.sh" "$H/run-watch.sh"
     tmux kill-session -t "$SESSION" 2>/dev/null

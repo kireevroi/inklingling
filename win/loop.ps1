@@ -53,10 +53,18 @@ while (-not (Test-Path $stopF)) {
 
   $i++; Set-Content -Path $iterF -Value $i
   $kind = if ($cfg.CriticEvery -gt 0 -and ($i % $cfg.CriticEvery) -eq 0) { "critic" } else { "build" }
-  $prompt = Get-Content (Join-Path $H "prompts\$kind.md") -Raw
   $item = if ($kind -eq "build") { Get-InboxTop } else { "" }
-  if ($item) {
-    $prompt = "THIS ITERATION'S TASK is the top open item in INBOX.md, from the project owner. Do exactly this, nothing from CRITIQUE.md or the phase list (only exception: if logs/last-fail.txt exists, fix that first, then this item):`n`n$item`n`nIf it's too big to finish and pass the smoke gate in one iteration, split it: replace it in INBOX.md's Open section with smaller '- [ ]' items (same date), do the first one completely, and leave the rest open for the next iterations. When an item is done and verified, move it under '## Done' with the date and what you changed.`n`n$prompt"
+  $inboxTmpl = Join-Path $H "prompts\inbox.md"
+  if ($item -and (Test-Path $inboxTmpl)) {
+    $kind = "inbox"
+    $key = (($item -split "`n")[0]).GetHashCode().ToString()
+    $attF = Join-Path $H "inbox-attempt"
+    $n = 1
+    if (Test-Path $attF) { $prev = (Get-Content $attF -Raw).Trim() -split ' '; if ($prev[0] -eq $key) { $n = [int]$prev[1] + 1 } }
+    Set-Content -Path $attF -Value "$key $n"
+    $prompt = (Get-Content $inboxTmpl -Raw).Replace("{{ITEM}}", $item).Replace("{{ATTEMPT}}", "$n")
+  } else {
+    $prompt = Get-Content (Join-Path $H "prompts\$kind.md") -Raw
   }
   if (Test-Path $intF) {
     $prompt = "NOTE: the previous iteration was interrupted (paused or stopped) before it finished. Check git status and git diff first: finish that work or discard it with git checkout, then continue.`n`n$prompt"
@@ -65,7 +73,7 @@ while (-not (Test-Path $stopF)) {
   $promptF = Join-Path $H "current-prompt.txt"
   Write-Utf8 $promptF $prompt
   Add-LoopEvent $P "=== iteration $i ($kind) $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==="
-  if ($item) { $first = ($item -split "`n")[0]; if ($first.Length -gt 120) { $first = $first.Substring(0, 120) }; Add-LoopEvent $P "inbox task: $first" }
+  if ($kind -eq "inbox") { $first = ($item -split "`n")[0]; if ($first.Length -gt 160) { $first = $first.Substring(0, 160) }; Add-LoopEvent $P "inbox: $first" }
 
   $inner = "type `"$promptF`" | claude -p --dangerously-skip-permissions --permission-mode bypassPermissions --output-format stream-json --verbose >> `"$allLog`" 2>&1"
   $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $inner -WorkingDirectory $P -WindowStyle Hidden -PassThru

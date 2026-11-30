@@ -21,11 +21,13 @@ export ANTHROPIC_SMALL_FAST_MODEL="$MODEL"
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 export MAX_THINKING_TOKENS="$THINKING_TOKENS"
 
-# First open inbox item (with its continuation lines), or empty
-inbox_top() {
+# First open item in INBOX.md (bullet line plus its continuation lines), empty if none
+inbox_item() {
   [ -f INBOX.md ] || return 0
-  awk '/^## Open/{f=1;next} /^## /{f=0} f' INBOX.md |
-    awk '/^- \[ \]/{n++} n==1' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+  awk '/^## Open/{o=1;next} /^## /{o=0} !o{next}
+       /^- \[ \]/{ if (got) exit; got=1; print; next }
+       got && /^- /{exit}
+       got{print}' INBOX.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
 }
 
 ev() { printf '{"type":"loop","msg":%s}\n' "$(jq -Rn --arg m "$*" '$m')" >> logs/all.jsonl; }
@@ -44,16 +46,17 @@ while [ ! -f "$H/STOP" ]; do
 
   i=$((i+1)); echo "$i" > "$H/iteration"
   if [ "${CRITIC_EVERY:-0}" -gt 0 ] && [ $((i % CRITIC_EVERY)) -eq 0 ]; then KIND=critic; else KIND=build; fi
-  PROMPT="$(cat "$H/prompts/$KIND.md")"
-  ITEM=""; [ "$KIND" = build ] && ITEM="$(inbox_top)"
-  if [ -n "$ITEM" ]; then
-    PROMPT="THIS ITERATION'S TASK is the top open item in INBOX.md, from the project owner. Do exactly this, nothing from CRITIQUE.md or the phase list (only exception: if logs/last-fail.txt exists, fix that first, then this item):
-
-$ITEM
-
-If it's too big to finish and pass the smoke gate in one iteration, split it: replace it in INBOX.md's Open section with smaller '- [ ]' items (same date), do the first one completely, and leave the rest open for the next iterations. When an item is done and verified, move it under '## Done' with the date and what you changed.
-
-$PROMPT"
+  ITEM=""; [ "$KIND" = build ] && ITEM="$(inbox_item)"
+  if [ -n "$ITEM" ] && [ -f "$H/prompts/inbox.md" ]; then
+    KIND=inbox
+    key=$(printf '%s' "$ITEM" | head -n1 | md5sum | cut -c1-12)
+    if [ "$(cut -d' ' -f1 "$H/inbox-attempt" 2>/dev/null)" = "$key" ]; then n=$(( $(cut -d' ' -f2 "$H/inbox-attempt") + 1 )); else n=1; fi
+    echo "$key $n" > "$H/inbox-attempt"
+    PROMPT="$(cat "$H/prompts/inbox.md")"
+    PROMPT="${PROMPT//\{\{ITEM\}\}/"$ITEM"}"
+    PROMPT="${PROMPT//\{\{ATTEMPT\}\}/"$n"}"
+  else
+    PROMPT="$(cat "$H/prompts/$KIND.md")"
   fi
   if [ -f "$H/interrupted" ]; then
     PROMPT="NOTE: the previous iteration was interrupted (paused or stopped) before it finished. Check git status and git diff first: finish that work or discard it with git checkout, then continue.
@@ -62,7 +65,7 @@ $PROMPT"
     rm -f "$H/interrupted"
   fi
   ev "=== iteration $i ($KIND) $(date '+%F %T') ==="
-  [ -n "$ITEM" ] && ev "inbox task: $(echo "$ITEM" | head -n 1 | cut -c1-120)"
+  [ "$KIND" = inbox ] && ev "inbox: $(printf '%s' "$ITEM" | head -n1 | cut -c1-160)"
 
   timeout "$ITER_TIMEOUT" claude -p "$PROMPT" \
     --dangerously-skip-permissions --permission-mode bypassPermissions \
